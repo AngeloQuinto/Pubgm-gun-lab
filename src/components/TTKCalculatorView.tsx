@@ -11,13 +11,15 @@ import {
   Shield,
   HardHat,
   RefreshCw,
-  PersonStanding,
-  ChevronDown,
-  ArrowDownToLine,
   HeartPulse,
   Skull,
-  type LucideIcon,
 } from 'lucide-react-native';
+import {
+  StandingStanceIcon,
+  CrouchStanceIcon,
+  ProneStanceIcon,
+  type StanceIconProps,
+} from './StanceIcons';
 import { RecoilAnalysis, StanceType, FiringMode } from '../utils/recoilEngine';
 import {
   ARMOR_PROTECTION_TIERS,
@@ -37,10 +39,10 @@ interface Props {
   onChangeFiringMode: (m: FiringMode) => void;
 }
 
-const STANCES: { key: StanceType; label: string; Icon: LucideIcon }[] = [
-  { key: 'standing', label: 'Standing', Icon: PersonStanding },
-  { key: 'crouch',   label: 'Crouch',   Icon: ChevronDown },
-  { key: 'prone',    label: 'Prone',    Icon: ArrowDownToLine },
+const STANCES: { key: StanceType; label: string; Icon: React.FC<StanceIconProps> }[] = [
+  { key: 'standing', label: 'Standing', Icon: StandingStanceIcon },
+  { key: 'crouch',   label: 'Crouch',   Icon: CrouchStanceIcon },
+  { key: 'prone',    label: 'Prone',    Icon: ProneStanceIcon },
 ];
 
 const FIRING_MODES: { key: FiringMode; label: string }[] = [
@@ -97,7 +99,7 @@ export const TTKCalculatorView: React.FC<Props> = ({
                 onPress={() => onChangeStance(key)}
                 activeOpacity={0.75}
               >
-                <Icon size={13} color={isActive ? colors.amber : colors.textMuted} />
+                <Icon size={17} color={isActive ? colors.amber : colors.textMuted} />
                 <Text style={[styles.pillText, isActive && styles.pillTextActive]}>
                   {label}
                 </Text>

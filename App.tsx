@@ -302,10 +302,6 @@ function AppContent() {
                 setCurrentScreen('ARMORY');
               }
             }}
-            onContinueAsGuest={() => {
-              setShowSignInModal(false);
-              setCurrentScreen('ARMORY');
-            }}
           />
         </SafeAreaView>
       </SafeAreaProvider>

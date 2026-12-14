@@ -40,7 +40,6 @@ import {
 
 interface Props {
   onSignInSuccess: (profile: UserProfile) => void;
-  onContinueAsGuest?: () => void;
 }
 
 const GENDERS: GenderType[] = ['Male', 'Female', 'Prefer not to say'];
@@ -48,7 +47,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_REGEX = /^[A-Za-z\s]+$/;
 const IGN_REGEX = /^[A-Za-z0-9_.-]+$/;
 
-export const SignInScreen: React.FC<Props> = ({ onSignInSuccess, onContinueAsGuest }) => {
+export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
   const { isWide } = useResponsiveLayout();
   // Tab Mode: 'LOGIN' or 'REGISTER'
   const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
@@ -446,26 +445,6 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess, onContinueAsGue
               <Text style={styles.title}>PUBGM GUNLAB</Text>
               <Text style={styles.subtitle}>Tactical Ballistics & Live Recoil Simulator</Text>
             </View>
-
-            {isWide && onContinueAsGuest && (
-              <TouchableOpacity
-                style={styles.guestButton}
-                onPress={onContinueAsGuest}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.guestButtonText}>Browse Armory as Guest</Text>
-                <ChevronRight size={15} color="#94A3B8" />
-              </TouchableOpacity>
-            )}
-
-            {isWide && (
-              <View style={styles.footerNote}>
-                <Lock size={12} color="#475569" />
-                <Text style={styles.footerNoteText}>
-                  Secured with Firebase Authentication & Cloud Firestore
-                </Text>
-              </View>
-            )}
           </View>
 
           <View style={isWide ? styles.formColumn : styles.portraitColumn}>
@@ -927,27 +906,6 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess, onContinueAsGue
         </View>
           </View>
         </View>
-
-        {!isWide && onContinueAsGuest && (
-          <TouchableOpacity
-            style={styles.guestButton}
-            onPress={onContinueAsGuest}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.guestButtonText}>Browse Armory as Guest</Text>
-            <ChevronRight size={15} color="#94A3B8" />
-          </TouchableOpacity>
-        )}
-
-        {/* Security / Terms */}
-        {!isWide && (
-          <View style={styles.footerNote}>
-            <Lock size={12} color="#475569" />
-            <Text style={styles.footerNoteText}>
-              Secured with Firebase Authentication & Cloud Firestore
-            </Text>
-          </View>
-        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -1274,35 +1232,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 1,
-  },
-  footerNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    marginTop: 18,
-  },
-  guestButton: {
-    marginTop: 14,
-    paddingVertical: 11,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  guestButtonText: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  footerNoteText: {
-    color: '#475569',
-    fontSize: 11,
-    fontWeight: '600',
   },
 });
