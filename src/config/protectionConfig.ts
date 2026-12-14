@@ -74,11 +74,41 @@ export function calculateEffectiveHitDamage(
   return baseDamage * zoneMult * (1 - tier.damageReduction);
 }
 
+export interface TTKDistanceContext {
+  /** Target distance in meters (0 = point-blank / no falloff or flight delay) */
+  distanceM: number;
+  /** Weapon effective range in meters (used for damage drop-off) */
+  effectiveRange: number;
+  /** Weapon muzzle velocity in m/s (used for bullet travel time) */
+  bulletSpeed?: number;
+}
+
+/** Standard engagement distances for target condition selection */
+export const TARGET_DISTANCES: readonly number[] = [0, 50, 100, 200, 300];
+
+/**
+ * Damage multiplier at a given distance based on the weapon's effective range.
+ * Full damage holds up to 25% of effectiveRange, then decays smoothly to a 60% floor
+ * at 125% of effectiveRange.
+ */
+export function calculateDistanceDamageMultiplier(
+  distanceM: number,
+  effectiveRange: number,
+): number {
+  if (distanceM <= 0 || effectiveRange <= 0) return 1;
+  const falloffStart = effectiveRange * 0.25;
+  if (distanceM <= falloffStart) return 1;
+  const progress = Math.min(1, (distanceM - falloffStart) / effectiveRange);
+  return 1 - progress * 0.4;
+}
+
 export interface TTKMetrics {
   tier: ProtectionTier;
   effectiveHitDamage: number;
   shotsToKill: number;
   ttkMs: number;
+  flightTimeMs: number;
+  distanceDamageMultiplier: number;
 }
 
 export function calculateTTKMetrics(
@@ -86,18 +116,29 @@ export function calculateTTKMetrics(
   fireRateRps: number,
   hitZone: HitZone,
   protectionLevel: ProtectionLevel,
+  distanceContext?: TTKDistanceContext,
 ): TTKMetrics {
   const tier = getProtectionTier(hitZone, protectionLevel);
-  const rawHitDamage = calculateEffectiveHitDamage(baseDamage, hitZone, protectionLevel);
+  const distanceDamageMultiplier = distanceContext
+    ? calculateDistanceDamageMultiplier(distanceContext.distanceM, distanceContext.effectiveRange)
+    : 1;
+  const adjustedBaseDamage = baseDamage * distanceDamageMultiplier;
+  const rawHitDamage = calculateEffectiveHitDamage(adjustedBaseDamage, hitZone, protectionLevel);
   const safeHitDamage = Math.max(0.1, rawHitDamage);
   const shotsToKill = Math.ceil(BASE_PLAYER_HP / safeHitDamage);
   const msPerShot = 1000 / Math.max(0.1, fireRateRps);
-  const ttkMs = Math.round((shotsToKill - 1) * msPerShot);
+  const flightTimeMs =
+    distanceContext && distanceContext.distanceM > 0 && distanceContext.bulletSpeed
+      ? Math.round((distanceContext.distanceM / Math.max(200, distanceContext.bulletSpeed)) * 1000)
+      : 0;
+  const ttkMs = Math.round((shotsToKill - 1) * msPerShot) + flightTimeMs;
 
   return {
     tier,
     effectiveHitDamage: Math.round(rawHitDamage * 10) / 10,
     shotsToKill,
     ttkMs,
+    flightTimeMs,
+    distanceDamageMultiplier: Math.round(distanceDamageMultiplier * 100) / 100,
   };
 }

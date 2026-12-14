@@ -726,6 +726,11 @@ function AppContent() {
                             currentWeapon={selectedWeapon}
                             currentAttachments={selectedAttachments}
                             onApplyLoadout={handleApplyPreset}
+                            weaponsList={weaponsList}
+                            nerfBuffMap={nerfBuffMap}
+                            attachmentsMap={attachmentsMap}
+                            stance={stance}
+                            firingMode={firingMode}
                           />
                         ) : (
                           <View style={[styles.guestLoadoutPrompt, isWide ? { marginTop: 0 } : { marginTop: 12 }]}>
