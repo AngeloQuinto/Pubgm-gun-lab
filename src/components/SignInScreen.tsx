@@ -23,8 +23,10 @@ import {
   EyeOff,
   KeyRound,
   ArrowLeft,
+  Check,
 } from 'lucide-react-native';
 import { colors } from '../theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import {
   GenderType,
   UserProfile,
@@ -38,6 +40,7 @@ import {
 
 interface Props {
   onSignInSuccess: (profile: UserProfile) => void;
+  onContinueAsGuest?: () => void;
 }
 
 const GENDERS: GenderType[] = ['Male', 'Female', 'Prefer not to say'];
@@ -45,13 +48,15 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_REGEX = /^[A-Za-z\s]+$/;
 const IGN_REGEX = /^[A-Za-z0-9_.-]+$/;
 
-export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
+export const SignInScreen: React.FC<Props> = ({ onSignInSuccess, onContinueAsGuest }) => {
+  const { isWide } = useResponsiveLayout();
   // Tab Mode: 'LOGIN' or 'REGISTER'
   const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
   // Shared / Login Fields
   const [identifier, setIdentifier] = useState(''); // Email OR In-Game Name
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
 
   // Register Fields
   const [regEmail, setRegEmail] = useState('');
@@ -344,6 +349,7 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
     const res = await loginOperator({
       identifier: identifier.trim(),
       password,
+      rememberMe,
     });
     setSubmitting(false);
 
@@ -426,20 +432,44 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
       style={styles.keyboardContainer}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isWide && styles.scrollContentWide]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Header Logo */}
-        <View style={styles.header}>
-          <View style={styles.iconCircle}>
-            <Crosshair size={32} color="#F59E0B" />
-          </View>
-          <Text style={styles.title}>PUBGM GUNLAB</Text>
-          <Text style={styles.subtitle}>Tactical Ballistics & Live Recoil Simulator</Text>
-        </View>
+        <View style={isWide ? styles.landscapeShell : styles.portraitShell}>
+          <View style={isWide ? styles.brandColumn : styles.portraitColumn}>
+            {/* Header Logo */}
+            <View style={[styles.header, isWide ? styles.headerWide : styles.headerPortrait]}>
+              <View style={styles.iconCircle}>
+                <Crosshair size={32} color="#F59E0B" />
+              </View>
+              <Text style={styles.title}>PUBGM GUNLAB</Text>
+              <Text style={styles.subtitle}>Tactical Ballistics & Live Recoil Simulator</Text>
+            </View>
 
-        {/* Tab Toggle: LOGIN vs REGISTER */}
+            {isWide && onContinueAsGuest && (
+              <TouchableOpacity
+                style={styles.guestButton}
+                onPress={onContinueAsGuest}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.guestButtonText}>Browse Armory as Guest</Text>
+                <ChevronRight size={15} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
+
+            {isWide && (
+              <View style={styles.footerNote}>
+                <Lock size={12} color="#475569" />
+                <Text style={styles.footerNoteText}>
+                  Secured with Firebase Authentication & Cloud Firestore
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={isWide ? styles.formColumn : styles.portraitColumn}>
+            {/* Tab Toggle: LOGIN vs REGISTER */}
         <View style={styles.tabContainer}>
           <TouchableOpacity
             style={[styles.tabButton, mode === 'LOGIN' && styles.tabButtonActive]}
@@ -599,6 +629,22 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
                   </Text>
                 )}
               </View>
+
+              <TouchableOpacity
+                style={styles.rememberRow}
+                onPress={() => setRememberMe((prev) => !prev)}
+                activeOpacity={0.75}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: rememberMe }}
+              >
+                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+                  {rememberMe && <Check size={12} color="#0F172A" strokeWidth={3} />}
+                </View>
+                <View style={styles.rememberTextGroup}>
+                  <Text style={styles.rememberLabel}>Remember Me</Text>
+                  <Text style={styles.rememberHint}>Stay signed in on this device</Text>
+                </View>
+              </TouchableOpacity>
 
               <TouchableOpacity
                 style={[styles.submitButton, submitting && { opacity: 0.6 }]}
@@ -879,13 +925,29 @@ export const SignInScreen: React.FC<Props> = ({ onSignInSuccess }) => {
             </View>
           )}
         </View>
+          </View>
+        </View>
+
+        {!isWide && onContinueAsGuest && (
+          <TouchableOpacity
+            style={styles.guestButton}
+            onPress={onContinueAsGuest}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.guestButtonText}>Browse Armory as Guest</Text>
+            <ChevronRight size={15} color="#94A3B8" />
+          </TouchableOpacity>
+        )}
 
         {/* Security / Terms */}
-        <View style={styles.footerNote}>
-          <Text style={styles.footerNoteText}>
-            🔒 Secured with Firebase Authentication & Cloud Firestore
-          </Text>
-        </View>
+        {!isWide && (
+          <View style={styles.footerNote}>
+            <Lock size={12} color="#475569" />
+            <Text style={styles.footerNoteText}>
+              Secured with Firebase Authentication & Cloud Firestore
+            </Text>
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -902,9 +964,52 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 28,
   },
+  scrollContentWide: {
+    paddingVertical: 16,
+  },
+  portraitShell: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    justifyContent: 'flex-start',
+    gap: 0,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  portraitColumn: {
+    flex: 0,
+    width: '100%',
+    maxWidth: '100%',
+    alignItems: 'stretch',
+  },
+  landscapeShell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+    width: '100%',
+    maxWidth: 920,
+    alignSelf: 'center',
+  },
+  brandColumn: {
+    flex: 1,
+    maxWidth: 340,
+    alignItems: 'center',
+  },
+  formColumn: {
+    flex: 1.35,
+    maxWidth: 480,
+    minWidth: 0,
+  },
   header: {
     alignItems: 'center',
     marginBottom: 20,
+  },
+  headerPortrait: {
+    marginBottom: 20,
+  },
+  headerWide: {
+    marginBottom: 8,
   },
   iconCircle: {
     width: 60,
@@ -1061,6 +1166,40 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
+  rememberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+    paddingVertical: 4,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#475569',
+    backgroundColor: '#020617',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  checkboxChecked: {
+    backgroundColor: '#F59E0B',
+    borderColor: '#F59E0B',
+  },
+  rememberTextGroup: {
+    flex: 1,
+  },
+  rememberLabel: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rememberHint: {
+    color: '#64748B',
+    fontSize: 10,
+    fontWeight: '500',
+  },
   forgotHeader: {
     alignItems: 'center',
     marginBottom: 16,
@@ -1137,8 +1276,29 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   footerNote: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
     marginTop: 18,
+  },
+  guestButton: {
+    marginTop: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  guestButtonText: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
   },
   footerNoteText: {
     color: '#475569',

@@ -8,9 +8,9 @@ import {
   Weapon,
 } from '../data/weapons';
 
-const ASSET_CACHE_KEY = '@pubgm_gunlab_assets_v2';
+const ASSET_CACHE_KEY = '@pubgm_gunlab_assets_v3';
 const FIRESTORE_ASSETS_COLLECTION = 'pubgm_assets';
-const ASSETS_CATALOG_VERSION = '2026-11-26-no-sr-v2';
+const ASSETS_CATALOG_VERSION = '2026-11-27-sr-v3';
 
 export interface ProjectAssetCatalog {
   version: string;
@@ -83,27 +83,25 @@ export async function syncAndFetchProjectAssets(): Promise<{
     const dbAttachments =
       (freshAttachmentsSnap.data()?.items as Record<string, Attachment>) || ATTACHMENTS;
 
-    // Filter out SR if any legacy entry exists
-    const filteredWeapons = dbWeapons.filter(
-      (w) => (w.category as string) !== 'SR',
-    );
-
     await AsyncStorage.setItem(
       ASSET_CACHE_KEY,
       JSON.stringify({
         version: ASSETS_CATALOG_VERSION,
-        weapons: filteredWeapons,
+        weapons: dbWeapons,
         attachments: dbAttachments,
       }),
     );
 
     return {
-      weapons: filteredWeapons,
+      weapons: dbWeapons,
       attachments: dbAttachments,
       source: 'firestore',
     };
   } catch (err) {
-    console.warn('Firestore asset sync fallback to cache/local:', err);
+    const code = (err as { code?: string })?.code;
+    if (code !== 'permission-denied') {
+      console.warn('Firestore asset sync fallback to cache/local:', err);
+    }
     try {
       const cachedRaw = await AsyncStorage.getItem(ASSET_CACHE_KEY);
       if (cachedRaw) {

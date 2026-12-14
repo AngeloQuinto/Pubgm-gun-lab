@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Stop, Rect, Line } from 'react-native-svg';
 import { Weapon, AttachmentSlot, ATTACHMENTS, Attachment } from '../data/weapons';
-import { RecoilAnalysis } from '../utils/recoilEngine';
+import { RecoilAnalysis, calculateBallisticsTable } from '../utils/recoilEngine';
 import { colors } from '../theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 // MaskedView only works on native — load conditionally
 const MaskedViewNative = Platform.OS !== 'web'
@@ -41,7 +42,7 @@ interface FloatingAttachmentProps {
 }
 
 const FloatingAttachment: React.FC<FloatingAttachmentProps> = ({ uri, delay = 0 }) => {
-  const float = useRef(new Animated.Value(0)).current;
+  const [float] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -72,7 +73,6 @@ const FloatingAttachment: React.FC<FloatingAttachmentProps> = ({ uri, delay = 0 
 
   const translateY = useMemo(
     () =>
-      // eslint-disable-next-line react-hooks/refs
       float.interpolate({
         inputRange: [0, 1],
         outputRange: [-2.5, 2.5],
@@ -146,14 +146,15 @@ export const WeaponVisualDisplay: React.FC<Props> = ({
     return colors.danger;
   };
 
+  const { isLandscape } = useResponsiveLayout();
   const stabilityColor = getStabilityColor(recoilAnalysis.stabilityScore);
-
-  // Active magazine capacity calculation
-  const equippedMag = selectedAttachments.magazine
-    ? attachmentsMap[selectedAttachments.magazine]
-    : null;
-  const totalCapacity =
-    weapon.stats.magCapacity + (equippedMag?.modifiers.capacityBonus || 0);
+  const totalCapacity = recoilAnalysis.effectiveMagCapacity;
+  const ballistics = useMemo(
+    () => (weapon.category === 'SR' || weapon.category === 'DMR'
+      ? calculateBallisticsTable(weapon.stats.bulletSpeed)
+      : null),
+    [weapon.category, weapon.stats.bulletSpeed],
+  );
 
   return (
     <View style={styles.cardContainer}>
@@ -183,6 +184,7 @@ export const WeaponVisualDisplay: React.FC<Props> = ({
       <Pressable
         style={[
           styles.imageShowcase,
+          isLandscape ? styles.imageShowcaseCompact : styles.imageShowcaseRegular,
           isHovered && styles.imageShowcaseHovered,
         ]}
         onPress={() => triggerLightSweep()}
@@ -467,7 +469,7 @@ export const WeaponVisualDisplay: React.FC<Props> = ({
           </View>
         </View>
 
-        {/* Ballistic Specs Bar (Mag, Damage, Fire Rate, ADS Speed) */}
+        {/* Ballistic Specs Bar (Mag, Damage, Fire Rate, ADS Speed, Reload, Velocity) */}
         <View style={styles.quickSpecsRow}>
           <Text style={styles.specItemText}>
             DMG: <Text style={styles.specHighlight}>{recoilAnalysis.effectiveDamage}</Text>
@@ -484,7 +486,31 @@ export const WeaponVisualDisplay: React.FC<Props> = ({
           <Text style={styles.specItemText}>
             MAG: <Text style={styles.specHighlight}>{totalCapacity}r</Text>
           </Text>
+          <Text style={styles.specDivider}>•</Text>
+          <Text style={styles.specItemText}>
+            RELOAD: <Text style={styles.specHighlight}>{(recoilAnalysis.effectiveReloadTimeMs / 1000).toFixed(1)}s</Text>
+          </Text>
+          <Text style={styles.specDivider}>•</Text>
+          <Text style={styles.specItemText}>
+            VEL: <Text style={styles.specHighlight}>{weapon.stats.bulletSpeed} m/s</Text>
+          </Text>
         </View>
+
+        {/* Long-Range Ballistics & Bullet Drop / Lead Table for SR & DMR */}
+        {ballistics && (
+          <View style={styles.ballisticsBox}>
+            <Text style={styles.ballisticsTitle}>LONG-RANGE BALLISTICS (DROP & RUNNING LEAD)</Text>
+            <View style={styles.ballisticsGrid}>
+              {ballistics.map((pt) => (
+                <View key={pt.distanceM} style={styles.ballisticsCol}>
+                  <Text style={styles.ballisticsDist}>{pt.distanceM}m</Text>
+                  <Text style={styles.ballisticsVal}>{pt.dropCm}cm</Text>
+                  <Text style={styles.ballisticsSub}>Lead {pt.leadMeters}m · {pt.flightTimeSec}s</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -586,6 +612,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
+  },
+  imageShowcaseRegular: {
+    height: 155,
+  },
+  imageShowcaseCompact: {
+    height: 130,
   },
   showcaseSvgLayer: {
     position: 'absolute',
@@ -707,8 +739,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     flexGrow: 1,
-    flexBasis: '45%',
-    minWidth: 120,
+    flexBasis: '46%',
+    minWidth: 0,
     gap: 6,
   },
   slotBadgeEquipped: {
@@ -889,5 +921,54 @@ const styles = StyleSheet.create({
   specDivider: {
     color: colors.border,
     fontSize: 10,
+  },
+  ballisticsBox: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  ballisticsTitle: {
+    color: colors.cyan,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  ballisticsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  ballisticsCol: {
+    flexBasis: '46%',
+    flexGrow: 1,
+    minWidth: 0,
+    backgroundColor: colors.surface,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+  },
+  ballisticsDist: {
+    color: colors.amber,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  ballisticsVal: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  ballisticsSub: {
+    color: colors.textMuted,
+    fontSize: 8,
+    fontWeight: '600',
+    marginTop: 2,
+    textAlign: 'center',
   },
 });

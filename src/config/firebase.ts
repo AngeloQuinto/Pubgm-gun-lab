@@ -1,6 +1,9 @@
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import * as firebaseAuth from 'firebase/auth';
+import type { Auth, Persistence } from 'firebase/auth';
 
 // PUBG Mobile GunLab Firebase Configuration from google-services.json
 const firebaseConfig = {
@@ -14,5 +17,26 @@ const firebaseConfig = {
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 export const db = getFirestore(app);
-export const auth = getAuth(app);
+
+// Metro resolves firebase/auth's react-native entry at runtime, while TS types target the web entry.
+const getRNPersistence = (
+  firebaseAuth as unknown as {
+    getReactNativePersistence?: (storage: typeof AsyncStorage) => Persistence;
+  }
+).getReactNativePersistence;
+
+let auth: Auth;
+if (Platform.OS === 'web' || !getRNPersistence) {
+  auth = firebaseAuth.getAuth(app);
+} else {
+  try {
+    auth = firebaseAuth.initializeAuth(app, {
+      persistence: getRNPersistence(AsyncStorage),
+    });
+  } catch {
+    auth = firebaseAuth.getAuth(app);
+  }
+}
+
+export { auth };
 export default app;

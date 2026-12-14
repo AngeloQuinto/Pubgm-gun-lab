@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Alert,
   ActivityIndicator,
 } from 'react-native';
 import {
@@ -23,6 +22,7 @@ import {
   AlertTriangle,
 } from 'lucide-react-native';
 import { colors } from '../theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import {
   UserProfile,
   fetchAllOperators,
@@ -31,6 +31,7 @@ import {
   toggleOperatorStatus,
   deleteOperator,
 } from '../utils/authService';
+import { getErrorMessage, showAlert, showConfirm } from '../utils/errorUtils';
 
 interface Props {
   onBack: () => void;
@@ -38,25 +39,78 @@ interface Props {
 }
 
 export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) => {
+  const { isLandscape, isWide } = useResponsiveLayout();
   const [operators, setOperators] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [retrying, setRetrying] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterRole, setFilterRole] = useState<'ALL' | 'admin' | 'operator'>('ALL');
 
-  useEffect(() => {
-    // Subscribe to real-time updates from Firestore
-    const unsubscribe = subscribeToOperators((data) => {
-      setOperators(data);
+  const loadOperators = useCallback(async (isRetry = false) => {
+    if (isRetry) {
+      setRetrying(true);
+    }
+    try {
+      const res = await fetchAllOperators();
+      if (res.error) {
+        setError(res.error);
+      } else {
+        setError(null);
+        setOperators(res.operators);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to load operators.'));
+    } finally {
       setLoading(false);
-    });
+      setRetrying(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // Subscribe to real-time updates from Firestore
+    const unsubscribe = subscribeToOperators(
+      (data) => {
+        if (cancelled) return;
+        setOperators(data);
+        setError(null);
+        setLoading(false);
+      },
+      (subError) => {
+        if (cancelled) return;
+        setError(subError);
+        setLoading(false);
+      }
+    );
 
     // Initial fetch in case snapshot takes a second
-    fetchAllOperators().then((res) => {
-      if (res.length > 0) setOperators(res);
-      setLoading(false);
-    });
+    fetchAllOperators()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.error) {
+          setError(res.error);
+        } else {
+          setError(null);
+          if (res.operators.length > 0) {
+            setOperators(res.operators);
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(getErrorMessage(err, 'Failed to load operators.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
 
     return () => {
+      cancelled = true;
       if (typeof unsubscribe === 'function') unsubscribe();
     };
   }, []);
@@ -65,26 +119,24 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
     if (!user.id) return;
     const targetRole = user.role === 'admin' ? 'operator' : 'admin';
 
-    Alert.alert(
-      'Modify Role',
-      `Change role of ${user.inGameName} to ${targetRole.toUpperCase()}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          onPress: async () => {
-            const ok = await updateOperatorRole(user.id!, targetRole);
-            if (ok) {
-              setOperators((prev) =>
-                prev.map((o) => (o.id === user.id ? { ...o, role: targetRole } : o))
-              );
-            } else {
-              Alert.alert('Error', 'Failed to update user role.');
-            }
-          },
-        },
-      ]
-    );
+    showConfirm({
+      title: 'Modify Role',
+      message: `Change role of ${user.inGameName} to ${targetRole.toUpperCase()}?`,
+      onConfirm: async () => {
+        try {
+          const res = await updateOperatorRole(user.id!, targetRole);
+          if (res.success) {
+            setOperators((prev) =>
+              prev.map((o) => (o.id === user.id ? { ...o, role: targetRole } : o))
+            );
+          } else {
+            showAlert('Error', res.error || 'Failed to update user role.');
+          }
+        } catch (err) {
+          showAlert('Error', getErrorMessage(err, 'Failed to update user role.'));
+        }
+      },
+    });
   };
 
   const handleToggleStatus = (user: UserProfile) => {
@@ -92,53 +144,50 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
     const isSuspended = user.status === 'suspended';
     const actionText = isSuspended ? 'ACTIVATE' : 'SUSPEND';
 
-    Alert.alert(
-      `${actionText} Account`,
-      `Are you sure you want to ${actionText.toLowerCase()} ${user.inGameName}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          style: isSuspended ? 'default' : 'destructive',
-          onPress: async () => {
-            const ok = await toggleOperatorStatus(user.id!, user.status);
-            if (ok) {
-              setOperators((prev) =>
-                prev.map((o) =>
-                  o.id === user.id ? { ...o, status: isSuspended ? 'active' : 'suspended' } : o
-                )
-              );
-            } else {
-              Alert.alert('Error', 'Failed to change account status.');
-            }
-          },
-        },
-      ]
-    );
+    showConfirm({
+      title: `${actionText} Account`,
+      message: `Are you sure you want to ${actionText.toLowerCase()} ${user.inGameName}?`,
+      destructive: !isSuspended,
+      onConfirm: async () => {
+        try {
+          const res = await toggleOperatorStatus(user.id!, user.status);
+          if (res.success) {
+            setOperators((prev) =>
+              prev.map((o) =>
+                o.id === user.id ? { ...o, status: isSuspended ? 'active' : 'suspended' } : o
+              )
+            );
+          } else {
+            showAlert('Error', res.error || 'Failed to change account status.');
+          }
+        } catch (err) {
+          showAlert('Error', getErrorMessage(err, 'Failed to change account status.'));
+        }
+      },
+    });
   };
 
   const handleDeleteUser = (user: UserProfile) => {
     if (!user.id) return;
 
-    Alert.alert(
-      'Delete Operator Account',
-      `Permanently delete ${user.inGameName} from the database? This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Permanently',
-          style: 'destructive',
-          onPress: async () => {
-            const ok = await deleteOperator(user.id!);
-            if (ok) {
-              setOperators((prev) => prev.filter((o) => o.id !== user.id));
-            } else {
-              Alert.alert('Error', 'Failed to delete user.');
-            }
-          },
-        },
-      ]
-    );
+    showConfirm({
+      title: 'Delete Operator Account',
+      message: `Permanently delete ${user.inGameName} from the database? This cannot be undone.`,
+      confirmText: 'Delete Permanently',
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          const res = await deleteOperator(user.id!);
+          if (res.success) {
+            setOperators((prev) => prev.filter((o) => o.id !== user.id));
+          } else {
+            showAlert('Error', res.error || 'Failed to delete user.');
+          }
+        } catch (err) {
+          showAlert('Error', getErrorMessage(err, 'Failed to delete user.'));
+        }
+      },
+    });
   };
 
   const filtered = operators.filter((u) => {
@@ -156,7 +205,7 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, isLandscape && styles.headerCompact]}>
         <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
           <ArrowLeft size={18} color="#F8FAFC" />
           <Text style={styles.backButtonText}>Armory</Text>
@@ -173,7 +222,10 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, isWide && styles.scrollContentWide]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Metric Cards */}
         <View style={styles.metricsRow}>
           <View style={styles.statCard}>
@@ -196,8 +248,8 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
         </View>
 
         {/* Search & Filter Controls */}
-        <View style={styles.searchRow}>
-          <View style={styles.searchInputWrapper}>
+        <View style={[styles.searchRow, isWide ? styles.searchRowWide : styles.searchRowPortrait]}>
+          <View style={[styles.searchInputWrapper, isWide ? styles.searchInputWrapperWide : styles.searchInputWrapperPortrait]}>
             <Search size={16} color="#64748B" style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
@@ -231,10 +283,43 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
             REGISTERED ACCOUNTS ({filtered.length})
           </Text>
 
+          {error && operators.length > 0 && (
+            <View style={styles.errorBanner}>
+              <AlertTriangle size={16} color="#EF4444" />
+              <Text style={styles.errorBannerText}>{error}</Text>
+              <TouchableOpacity
+                style={styles.retryChip}
+                onPress={() => void loadOperators(true)}
+                disabled={retrying}
+                activeOpacity={0.7}
+              >
+                <RefreshCw size={12} color="#F59E0B" />
+                <Text style={styles.retryChipText}>{retrying ? '...' : 'Retry'}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {loading ? (
             <View style={styles.centerBox}>
               <ActivityIndicator size="large" color="#F59E0B" />
               <Text style={styles.loadingText}>Connecting to Firebase Firestore...</Text>
+            </View>
+          ) : error && operators.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <AlertTriangle size={32} color="#EF4444" />
+              <Text style={styles.emptyTitle}>Failed to Load Operators</Text>
+              <Text style={styles.emptySub}>{error}</Text>
+              <TouchableOpacity
+                style={[styles.retryButton, retrying && { opacity: 0.6 }]}
+                onPress={() => void loadOperators(true)}
+                disabled={retrying}
+                activeOpacity={0.8}
+              >
+                <RefreshCw size={14} color="#020617" />
+                <Text style={styles.retryButtonText}>
+                  {retrying ? 'RETRYING...' : 'RETRY CONNECTION'}
+                </Text>
+              </TouchableOpacity>
             </View>
           ) : filtered.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -245,12 +330,13 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
               </Text>
             </View>
           ) : (
-            filtered.map((user) => {
-              const isAdmin = user.role === 'admin';
-              const isSuspended = user.status === 'suspended';
+            <View style={isWide ? styles.userGrid : styles.userStack}>
+              {filtered.map((user) => {
+                const isAdmin = user.role === 'admin';
+                const isSuspended = user.status === 'suspended';
 
-              return (
-                <View key={user.id || user.inGameName} style={styles.userCard}>
+                return (
+                  <View key={user.id || user.inGameName} style={[styles.userCard, isWide ? styles.userCardGrid : styles.userCardStack]}>
                   {/* Left Column: User details */}
                   <View style={styles.userInfo}>
                     <View style={styles.userHeading}>
@@ -326,8 +412,9 @@ export const AdminManagementScreen: React.FC<Props> = ({ onBack, currentUser }) 
                     </TouchableOpacity>
                   </View>
                 </View>
-              );
-            })
+                );
+              })}
+            </View>
           )}
         </View>
       </ScrollView>
@@ -349,6 +436,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+  },
+  headerCompact: {
+    paddingVertical: 8,
   },
   backButton: {
     flexDirection: 'row',
@@ -403,6 +493,11 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 40,
   },
+  scrollContentWide: {
+    maxWidth: 1000,
+    width: '100%',
+    alignSelf: 'center',
+  },
   metricsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -432,10 +527,52 @@ const styles = StyleSheet.create({
   searchRow: {
     marginBottom: 16,
   },
+  searchRowPortrait: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0,
+  },
+  searchRowWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   searchInputWrapper: {
     position: 'relative',
     justifyContent: 'center',
     marginBottom: 10,
+  },
+  searchInputWrapperPortrait: {
+    flex: 0,
+    marginBottom: 10,
+  },
+  searchInputWrapperWide: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  userStack: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+    width: '100%',
+    gap: 0,
+  },
+  userGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    width: '100%',
+    gap: 10,
+  },
+  userCardStack: {
+    flexBasis: 'auto',
+    flexGrow: 0,
+    width: '100%',
+    marginBottom: 10,
+  },
+  userCardGrid: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minWidth: 0,
+    marginBottom: 0,
   },
   searchIcon: {
     position: 'absolute',
@@ -620,5 +757,55 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 9,
     fontWeight: '700',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    gap: 8,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#FCA5A5',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  retryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.40)',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  retryChipText: {
+    color: '#F59E0B',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F59E0B',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginTop: 14,
+  },
+  retryButtonText: {
+    color: '#020617',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
 });

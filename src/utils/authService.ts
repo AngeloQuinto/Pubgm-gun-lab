@@ -19,6 +19,7 @@ import {
   signOut,
   sendPasswordResetEmail,
 } from 'firebase/auth';
+import { getErrorMessage } from './errorUtils';
 
 export type GenderType = 'Male' | 'Female' | 'Prefer not to say';
 
@@ -212,6 +213,7 @@ export async function registerOperator(params: {
 export async function loginOperator(params: {
   identifier: string; // Email OR In-Game Name
   password: string;
+  rememberMe?: boolean;
 }): Promise<{ success: boolean; profile?: UserProfile; error?: string }> {
   try {
     const rawId = params.identifier.trim();
@@ -290,7 +292,11 @@ export async function loginOperator(params: {
             console.warn('Could not save default admin profile to Firestore:', dbErr);
           }
 
-          await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(adminProfile));
+          if (params.rememberMe) {
+            await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(adminProfile));
+          } else {
+            await AsyncStorage.removeItem(USER_STORAGE_KEY);
+          }
           return { success: true, profile: adminProfile };
         } catch (provisionErr: any) {
           return { success: false, error: provisionErr?.message || 'Failed to initialize default admin account.' };
@@ -354,8 +360,12 @@ export async function loginOperator(params: {
       return { success: false, error: 'This operator account has been suspended by an Administrator.' };
     }
 
-    // Save active session locally
-    await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loadedProfile));
+    // Save active session locally only when Remember Me is enabled
+    if (params.rememberMe) {
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loadedProfile));
+    } else {
+      await AsyncStorage.removeItem(USER_STORAGE_KEY);
+    }
 
     return { success: true, profile: loadedProfile };
   } catch (err: any) {
@@ -419,7 +429,10 @@ export async function clearUserProfile(): Promise<boolean> {
 /* Admin Management Database Operations (Firestore)                     */
 /* ==================================================================== */
 
-export async function fetchAllOperators(): Promise<UserProfile[]> {
+export async function fetchAllOperators(): Promise<{
+  operators: UserProfile[];
+  error?: string;
+}> {
   try {
     const q = query(collection(db, FIRESTORE_USERS_COLLECTION), orderBy('signedInAt', 'desc'));
     const snapshot = await getDocs(q);
@@ -427,14 +440,20 @@ export async function fetchAllOperators(): Promise<UserProfile[]> {
     snapshot.forEach((d) => {
       users.push({ ...d.data(), id: d.id } as UserProfile);
     });
-    return users;
+    return { operators: users };
   } catch (err) {
     console.error('Error fetching all operators from Firebase:', err);
-    return [];
+    return {
+      operators: [],
+      error: getErrorMessage(err, 'Failed to load operators from Firestore.'),
+    };
   }
 }
 
-export function subscribeToOperators(onUpdate: (users: UserProfile[]) => void) {
+export function subscribeToOperators(
+  onUpdate: (users: UserProfile[]) => void,
+  onError?: (error: string) => void
+) {
   try {
     const q = query(collection(db, FIRESTORE_USERS_COLLECTION), orderBy('signedInAt', 'desc'));
     return onSnapshot(
@@ -448,44 +467,54 @@ export function subscribeToOperators(onUpdate: (users: UserProfile[]) => void) {
       },
       (error) => {
         console.warn('Real-time listener notice:', error);
+        onError?.(getErrorMessage(error, 'Lost real-time connection to Firestore.'));
       }
     );
   } catch (err) {
     console.warn('Failed to subscribe to operators:', err);
+    onError?.(getErrorMessage(err, 'Failed to subscribe to operator updates.'));
     return () => {};
   }
 }
 
-export async function updateOperatorRole(userId: string, role: 'admin' | 'operator'): Promise<boolean> {
+export async function updateOperatorRole(
+  userId: string,
+  role: 'admin' | 'operator'
+): Promise<{ success: boolean; error?: string }> {
   try {
     const docRef = doc(db, FIRESTORE_USERS_COLLECTION, userId);
     await updateDoc(docRef, { role });
-    return true;
+    return { success: true };
   } catch (err) {
     console.error('Error updating role:', err);
-    return false;
+    return { success: false, error: getErrorMessage(err, 'Failed to update user role.') };
   }
 }
 
-export async function toggleOperatorStatus(userId: string, currentStatus?: 'active' | 'suspended'): Promise<boolean> {
+export async function toggleOperatorStatus(
+  userId: string,
+  currentStatus?: 'active' | 'suspended'
+): Promise<{ success: boolean; error?: string }> {
   try {
     const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
     const docRef = doc(db, FIRESTORE_USERS_COLLECTION, userId);
     await updateDoc(docRef, { status: newStatus });
-    return true;
+    return { success: true };
   } catch (err) {
     console.error('Error updating status:', err);
-    return false;
+    return { success: false, error: getErrorMessage(err, 'Failed to change account status.') };
   }
 }
 
-export async function deleteOperator(userId: string): Promise<boolean> {
+export async function deleteOperator(
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
   try {
     const docRef = doc(db, FIRESTORE_USERS_COLLECTION, userId);
     await deleteDoc(docRef);
-    return true;
+    return { success: true };
   } catch (err) {
     console.error('Error deleting operator:', err);
-    return false;
+    return { success: false, error: getErrorMessage(err, 'Failed to delete user.') };
   }
 }

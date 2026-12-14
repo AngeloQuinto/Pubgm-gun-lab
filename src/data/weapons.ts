@@ -1,5 +1,5 @@
-export type WeaponCategory = 'AR' | 'SMG' | 'DMR' | 'LMG';
-export type AmmoType = '5.56mm' | '7.62mm' | '9mm' | '.45 ACP' | '5.7mm';
+export type WeaponCategory = 'AR' | 'SMG' | 'DMR' | 'LMG' | 'SR';
+export type AmmoType = '5.56mm' | '7.62mm' | '9mm' | '.45 ACP' | '5.7mm' | '.300 Magnum';
 
 export const PUBGM_WEAPON_ASSET_BASE =
   'https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Item/Weapon/Main';
@@ -79,6 +79,7 @@ const SMG_ALL = ['ump45', 'vector', 'uzi', 'bizon', 'thompson', 'mp5k', 'mp9'];
 const SMG_GRIP = ['ump45', 'vector', 'thompson', 'mp5k'];
 const DMR_ALL = ['slr', 'sks', 'mini14', 'mk14', 'qbu', 'mk12', 'dragunov'];
 const DMR_GRIP = ['sks', 'mk12'];
+const SR_ALL = ['awm', 'm24', 'kar98k'];
 const AR_DMR_MUZZLE = [...AR_ALL.filter((id) => id !== 'groza' && id !== 'famas'), ...DMR_ALL];
 const AR_DMR_MAG = [...AR_ALL, ...DMR_ALL];
 
@@ -329,14 +330,53 @@ export const ATTACHMENTS: Record<string, Attachment> = {
     name: 'Cheek Pad',
     slot: 'stock',
     image: `${PUBGM_ATTACHMENT_ASSET_BASE}/Item_Attach_Weapon_Stock_SniperRifle_CheekPad_C.png`,
-    compatibleWith: ['slr', 'sks', 'mk14', 'dragunov'],
+    compatibleWith: ['slr', 'sks', 'mk14', 'dragunov', ...SR_ALL],
     modifiers: {
       verticalRecoilReduction: 0.15,
       recoilRecoveryBonus: 0.20,
       spreadReduction: 0.15,
     },
-    description: 'Reduces vertical kick and sway for rapid DMR follow-up taps.',
+    description: 'Reduces vertical kick and sway for rapid DMR and sniper follow-up shots.',
     recommendationTag: 'TAP FIRING',
+  },
+
+  // MUZZLES & MAGAZINES (SR)
+  'supp_sr': {
+    id: 'supp_sr',
+    name: 'Suppressor (SR)',
+    slot: 'muzzle',
+    image: `${PUBGM_ATTACHMENT_ASSET_BASE}/Item_Attach_Weapon_Muzzle_Suppressor_SniperRifle_C.png`,
+    compatibleWith: SR_ALL,
+    modifiers: {
+      spreadReduction: 0.08,
+    },
+    description: 'Eliminates sniper muzzle flash and masks long-range shot direction.',
+    recommendationTag: 'STEALTH',
+  },
+  'flash_sr': {
+    id: 'flash_sr',
+    name: 'Flash Hider (SR)',
+    slot: 'muzzle',
+    image: `${PUBGM_ATTACHMENT_ASSET_BASE}/Item_Attach_Weapon_Muzzle_FlashHider_SniperRifle_C.png`,
+    compatibleWith: SR_ALL,
+    modifiers: {
+      verticalRecoilReduction: 0.10,
+      horizontalRecoilReduction: 0.10,
+    },
+    description: 'Hides sniper muzzle flash and steadies bolt-action kick.',
+  },
+  'ext_quick_sr': {
+    id: 'ext_quick_sr',
+    name: 'Extended Quickdraw Mag (SR)',
+    slot: 'magazine',
+    image: `${PUBGM_ATTACHMENT_ASSET_BASE}/Item_Attach_Weapon_Magazine_ExtendedQuickDraw_SniperRifle_C.png`,
+    compatibleWith: ['awm', 'm24'],
+    modifiers: {
+      capacityBonus: 2,
+      reloadTimeReduction: 0.30,
+    },
+    description: 'Increases bolt-action magazine capacity to 7 rounds with 30% faster reload.',
+    recommendationTag: 'PRO COMPETITIVE',
   },
 
   // SCOPES
@@ -405,9 +445,21 @@ export const ATTACHMENTS: Record<string, Attachment> = {
     description: 'Versatile adjustable zoom. Dial down to 3x for the smoothest 5.56mm spray in game.',
     recommendationTag: 'PRO COMPETITIVE',
   },
+  'scope_8x': {
+    id: 'scope_8x',
+    name: '8x CQBSS Scope',
+    slot: 'scope',
+    image: `${PUBGM_ATTACHMENT_ASSET_BASE}/Item_Attach_Weapon_Upper_CQBSS_C.png`,
+    compatibleWith: [...DMR_ALL, ...SR_ALL],
+    modifiers: {
+      spreadReduction: 0.08,
+    },
+    description: 'High-magnification sniper optic for extreme-range headshots and ballistics.',
+    recommendationTag: 'PRO COMPETITIVE',
+  },
 };
 
-// All PUBG Mobile automatic & marksman weapons (SR excluded: single-tap bolt-action)
+// All PUBG Mobile weapons (AR, SMG, DMR, LMG, SR)
 export const WEAPONS_DATA: Weapon[] = [
   // ==================== ASSAULT RIFLES (AR) ====================
   {
@@ -1542,6 +1594,115 @@ export const WEAPONS_DATA: Weapon[] = [
           scope: 'red_dot',
         },
         reason: '990 RPM mode melts enemies and vehicles faster than almost any weapon.',
+      },
+    ],
+  },
+
+  // ==================== BOLT-ACTION SNIPER RIFLES (SR) ====================
+  {
+    id: 'awm',
+    name: 'AWM',
+    category: 'SR',
+    ammo: '.300 Magnum',
+    image: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_AWM_C.png`,
+    showcaseImage: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_AWM_C_h.png`,
+    tier: 'S',
+    description: 'Crate-exclusive .300 Magnum bolt-action rifle. One-shots Level 3 helmets with blazing bullet velocity.',
+    stats: {
+      damage: 105,
+      fireRate: 1.85,
+      bulletSpeed: 945,
+      effectiveRange: 600,
+      magCapacity: 5,
+      reloadTime: 4.6,
+      verticalRecoilBase: 62,
+      horizontalRecoilBase: 20,
+      recoilRecovery: 72,
+      spreadBase: 6,
+      adsSpeedBase: 320,
+    },
+    supportedSlots: ['muzzle', 'magazine', 'stock', 'scope'],
+    recommendedLoadouts: [
+      {
+        playstyle: 'Pro Competitive',
+        attachments: {
+          muzzle: 'supp_sr',
+          magazine: 'ext_quick_sr',
+          stock: 'cheek_pad',
+          scope: 'scope_8x',
+        },
+        reason: 'Silent lethal range with 7-round mag and minimal scope sway.',
+      },
+    ],
+  },
+  {
+    id: 'm24',
+    name: 'M24',
+    category: 'SR',
+    ammo: '7.62mm',
+    image: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_M24_C.png`,
+    showcaseImage: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_M24_C_h.png`,
+    tier: 'A',
+    description: 'High-velocity 7.62mm bolt-action sniper with detachable magazine and crisp handling.',
+    stats: {
+      damage: 75,
+      fireRate: 1.80,
+      bulletSpeed: 790,
+      effectiveRange: 500,
+      magCapacity: 5,
+      reloadTime: 4.2,
+      verticalRecoilBase: 58,
+      horizontalRecoilBase: 22,
+      recoilRecovery: 70,
+      spreadBase: 7,
+      adsSpeedBase: 300,
+    },
+    supportedSlots: ['muzzle', 'magazine', 'stock', 'scope'],
+    recommendedLoadouts: [
+      {
+        playstyle: 'Pro Competitive',
+        attachments: {
+          muzzle: 'supp_sr',
+          magazine: 'ext_quick_sr',
+          stock: 'cheek_pad',
+          scope: 'scope_8x',
+        },
+        reason: 'Fast reload and stealthy 7.62mm knockdowns on Level 2 helmets.',
+      },
+    ],
+  },
+  {
+    id: 'kar98k',
+    name: 'Kar98k',
+    category: 'SR',
+    ammo: '7.62mm',
+    image: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_Kar98k_C.png`,
+    showcaseImage: `${PUBGM_WEAPON_ASSET_BASE}/Item_Weapon_Kar98k_C_h.png`,
+    tier: 'A',
+    description: 'Classic 7.62mm bolt-action rifle capable of instant Level 2 helmet knocks.',
+    stats: {
+      damage: 79,
+      fireRate: 1.90,
+      bulletSpeed: 760,
+      effectiveRange: 500,
+      magCapacity: 5,
+      reloadTime: 4.0,
+      verticalRecoilBase: 60,
+      horizontalRecoilBase: 24,
+      recoilRecovery: 68,
+      spreadBase: 8,
+      adsSpeedBase: 310,
+    },
+    supportedSlots: ['muzzle', 'stock', 'scope'],
+    recommendedLoadouts: [
+      {
+        playstyle: 'Pro Competitive',
+        attachments: {
+          muzzle: 'supp_sr',
+          stock: 'cheek_pad',
+          scope: 'scope_8x',
+        },
+        reason: 'Cheek pad reduces post-shot sway while suppressor masks firing position.',
       },
     ],
   },

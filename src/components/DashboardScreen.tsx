@@ -8,9 +8,10 @@ import {
   Image,
 } from 'react-native';
 import { TrendingUp, Zap, ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { WEAPONS_DATA, Weapon, WeaponNerfBuffAdjustment } from '../data/weapons';
+import { WEAPONS_DATA, ATTACHMENTS, Weapon, Attachment, WeaponNerfBuffAdjustment } from '../data/weapons';
 import { calculateRecoilSimulation } from '../utils/recoilEngine';
 import { colors } from '../theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface Props {
   onBackToArmory: () => void;
@@ -19,6 +20,8 @@ interface Props {
   nerfBuffMap: Record<string, WeaponNerfBuffAdjustment>;
   onUpdateNerfBuff: (weaponId: string, adjustment: WeaponNerfBuffAdjustment) => void;
   onResetNerfBuff: (weaponId: string) => void;
+  weaponsList?: Weapon[];
+  attachmentsMap?: Record<string, Attachment>;
 }
 
 export const DashboardScreen: React.FC<Props> = ({
@@ -28,14 +31,17 @@ export const DashboardScreen: React.FC<Props> = ({
   nerfBuffMap,
   onUpdateNerfBuff,
   onResetNerfBuff,
+  weaponsList = WEAPONS_DATA,
+  attachmentsMap = ATTACHMENTS,
 }) => {
+  const { isLandscape, isWide } = useResponsiveLayout();
   const [activeSection, setActiveSection] = useState<'ANALYTICS' | 'NERF_BUFF'>('ANALYTICS');
-  const [selectedTuningWeaponId, setSelectedTuningWeaponId] = useState<string>('m416');
+  const [selectedTuningWeaponId, setSelectedTuningWeaponId] = useState<string>(weaponsList[0]?.id || 'm416');
 
   // Most-Clicked Weapons Analytics (Ranked by user interactions)
   const totalClicksAcrossGuns = Object.values(clickCounts).reduce((acc, curr) => acc + curr, 0);
 
-  const mostClickedGuns = WEAPONS_DATA.map((wp) => {
+  const mostClickedGuns = weaponsList.map((wp) => {
     const clicks = clickCounts[wp.id] || 0;
     const sharePercent = totalClicksAcrossGuns > 0 ? Math.round((clicks / totalClicksAcrossGuns) * 100) : 0;
     return {
@@ -46,7 +52,7 @@ export const DashboardScreen: React.FC<Props> = ({
   }).sort((a, b) => b.clicks - a.clicks);
 
   // Weapon currently selected for Nerf/Buff adjustment
-  const tuningWeapon = WEAPONS_DATA.find((w) => w.id === selectedTuningWeaponId) || WEAPONS_DATA[0];
+  const tuningWeapon = weaponsList.find((w) => w.id === selectedTuningWeaponId) || weaponsList[0];
   const currentAdjustment: WeaponNerfBuffAdjustment = nerfBuffMap[tuningWeapon.id] || {
     damageDelta: 0,
     fireRatePercent: 0,
@@ -56,8 +62,8 @@ export const DashboardScreen: React.FC<Props> = ({
 
   // Live simulation of the tuned gun with Nerf/Buff applied
   const defaultAttachments = tuningWeapon.recommendedLoadouts[0]?.attachments || {};
-  const tunedAnalysis = calculateRecoilSimulation(tuningWeapon, defaultAttachments, currentAdjustment);
-  const baseAnalysis = calculateRecoilSimulation(tuningWeapon, defaultAttachments);
+  const tunedAnalysis = calculateRecoilSimulation(tuningWeapon, defaultAttachments, currentAdjustment, 'standing', attachmentsMap);
+  const baseAnalysis = calculateRecoilSimulation(tuningWeapon, defaultAttachments, undefined, 'standing', attachmentsMap);
 
   const handleAdjustValue = (
     statKey: keyof WeaponNerfBuffAdjustment,
@@ -79,7 +85,7 @@ export const DashboardScreen: React.FC<Props> = ({
   return (
     <View style={styles.container}>
       {/* Header Bar */}
-      <View style={styles.header}>
+      <View style={[styles.header, isLandscape && styles.headerCompact]}>
         <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
           <Text style={styles.badge} numberOfLines={1}>COMMAND & TELEMETRY</Text>
           <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">GUNLAB DASHBOARD</Text>
@@ -97,7 +103,7 @@ export const DashboardScreen: React.FC<Props> = ({
       {/* Navigation Switcher: Analytics vs Nerf/Buff Lab */}
       <View style={styles.tabSwitcher}>
         <TouchableOpacity
-          style={[styles.switchTab, activeSection === 'ANALYTICS' && styles.switchTabActive]}
+          style={[styles.switchTab, isLandscape && styles.switchTabCompact, activeSection === 'ANALYTICS' && styles.switchTabActive]}
           onPress={() => setActiveSection('ANALYTICS')}
         >
           <TrendingUp
@@ -111,7 +117,7 @@ export const DashboardScreen: React.FC<Props> = ({
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.switchTab, activeSection === 'NERF_BUFF' && styles.switchTabActive]}
+          style={[styles.switchTab, isLandscape && styles.switchTabCompact, activeSection === 'NERF_BUFF' && styles.switchTabActive]}
           onPress={() => setActiveSection('NERF_BUFF')}
         >
           <Zap
@@ -125,7 +131,10 @@ export const DashboardScreen: React.FC<Props> = ({
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, isWide && styles.scrollContentWide]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ================= SECTION 1: MOST CLICKED GUNS ANALYTICS ================= */}
         {activeSection === 'ANALYTICS' && (
           <View>
@@ -242,7 +251,7 @@ export const DashboardScreen: React.FC<Props> = ({
 
             {/* Weapon Selector for Nerf / Buff */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tuningGunScroll}>
-              {WEAPONS_DATA.map((wp) => {
+              {weaponsList.map((wp) => {
                 const isSelected = wp.id === selectedTuningWeaponId;
                 const hasAdj = !!nerfBuffMap[wp.id];
                 return (
@@ -324,9 +333,9 @@ export const DashboardScreen: React.FC<Props> = ({
               </View>
 
               {/* ================= CONTROLLER SLIDERS / STEPPERS ================= */}
-
+              <View style={isWide ? styles.steppersGrid : styles.steppersStack}>
               {/* 1. DAMAGE STEPPER */}
-              <View style={styles.stepperRow}>
+              <View style={[styles.stepperRow, isWide ? styles.stepperRowGrid : styles.stepperRowStack]}>
                 <View style={styles.stepperLabelGroup}>
                   <Text style={styles.stepperTitle}>Base Bullet Damage</Text>
                   <Text style={styles.stepperSub}>
@@ -350,7 +359,7 @@ export const DashboardScreen: React.FC<Props> = ({
               </View>
 
               {/* 2. FIRE RATE STEPPER */}
-              <View style={styles.stepperRow}>
+              <View style={[styles.stepperRow, isWide ? styles.stepperRowGrid : styles.stepperRowStack]}>
                 <View style={styles.stepperLabelGroup}>
                   <Text style={styles.stepperTitle}>Rate of Fire (RPS)</Text>
                   <Text style={styles.stepperSub}>
@@ -374,7 +383,7 @@ export const DashboardScreen: React.FC<Props> = ({
               </View>
 
               {/* 3. RECOIL STEPPER */}
-              <View style={styles.stepperRow}>
+              <View style={[styles.stepperRow, isWide ? styles.stepperRowGrid : styles.stepperRowStack]}>
                 <View style={styles.stepperLabelGroup}>
                   <Text style={styles.stepperTitle}>Vertical & Horizontal Recoil Kick</Text>
                   <Text style={styles.stepperSub}>
@@ -402,7 +411,7 @@ export const DashboardScreen: React.FC<Props> = ({
               </View>
 
               {/* 4. ADS SPEED STEPPER */}
-              <View style={styles.stepperRow}>
+              <View style={[styles.stepperRow, isWide ? styles.stepperRowGrid : styles.stepperRowStack]}>
                 <View style={styles.stepperLabelGroup}>
                   <Text style={styles.stepperTitle}>Aim Down Sights (ADS) Speed</Text>
                   <Text style={styles.stepperSub}>
@@ -425,6 +434,7 @@ export const DashboardScreen: React.FC<Props> = ({
                     <Text style={styles.stepBtnText}>+5%</Text>
                   </TouchableOpacity>
                 </View>
+              </View>
               </View>
 
               {/* Update & Jump to Armory Button */}
@@ -463,6 +473,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     backgroundColor: colors.surface,
+  },
+  headerCompact: {
+    paddingVertical: 8,
   },
   badge: {
     color: colors.amber,
@@ -506,6 +519,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
+  switchTabCompact: {
+    paddingVertical: 8,
+  },
   switchTabActive: {
     borderBottomWidth: 2,
     borderBottomColor: colors.amber,
@@ -523,6 +539,11 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
+  },
+  scrollContentWide: {
+    maxWidth: 960,
+    width: '100%',
+    alignSelf: 'center',
   },
   summaryRow: {
     flexDirection: 'row',
@@ -816,6 +837,20 @@ const styles = StyleSheet.create({
     fontSize: 8,
     marginTop: 2,
   },
+  steppersStack: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+    width: '100%',
+    gap: 0,
+    marginTop: 0,
+  },
+  steppersGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    width: '100%',
+    gap: 10,
+    marginTop: 4,
+  },
   stepperRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -823,6 +858,28 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderTopWidth: 1,
     borderTopColor: '#1E293B',
+  },
+  stepperRowStack: {
+    flexBasis: 'auto',
+    flexGrow: 0,
+    width: '100%',
+    borderWidth: 0,
+    borderTopWidth: 1,
+    borderTopColor: '#1E293B',
+    borderRadius: 0,
+    paddingHorizontal: 0,
+    backgroundColor: 'transparent',
+  },
+  stepperRowGrid: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minWidth: 0,
+    borderTopWidth: 0,
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#020617',
   },
   stepperLabelGroup: {
     flex: 1,

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-nati
 import { Weapon, AttachmentSlot, ATTACHMENTS, Attachment } from '../data/weapons';
 import { colors } from '../theme';
 import { AttachmentGlowBox } from '../utils/AttachmentGlowBox';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 interface Props {
   weapon: Weapon;
@@ -19,6 +20,7 @@ export const AttachmentSelector: React.FC<Props> = ({
   onSelectAttachment,
   onApplyPreset,
 }) => {
+  const { isWide } = useResponsiveLayout();
   const getSlotCompatibleAttachments = (slot: AttachmentSlot): Attachment[] => {
     return Object.values(attachmentsMap).filter(
       att =>
@@ -53,13 +55,14 @@ export const AttachmentSelector: React.FC<Props> = ({
       {/* Attachment Slots Configurator */}
       <Text style={[styles.sectionTitle, { marginTop: 14 }]}>MODULAR ATTACHMENT SLOTS</Text>
 
-      {weapon.supportedSlots.map(slot => {
-        const activeAttachmentId = selectedAttachments[slot];
-        const activeAttachment = activeAttachmentId ? attachmentsMap[activeAttachmentId] : null;
-        const availableOptions = getSlotCompatibleAttachments(slot);
+      <View style={isWide ? styles.slotsGrid : styles.slotsStack}>
+        {weapon.supportedSlots.map(slot => {
+          const activeAttachmentId = selectedAttachments[slot];
+          const activeAttachment = activeAttachmentId ? attachmentsMap[activeAttachmentId] : null;
+          const availableOptions = getSlotCompatibleAttachments(slot);
 
-        return (
-          <View key={`slot-${slot}`} style={styles.slotRow}>
+          return (
+            <View key={`slot-${slot}`} style={[styles.slotRow, isWide ? styles.slotRowGrid : styles.slotRowStack]}>
             <View style={styles.slotHeader}>
               <Text style={styles.slotTitle}>{slot.toUpperCase()}</Text>
               {activeAttachment && (
@@ -143,9 +146,10 @@ export const AttachmentSelector: React.FC<Props> = ({
                 <Text style={styles.activeDescription}>{activeAttachment.description}</Text>
               </View>
             )}
-          </View>
-        );
-      })}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 };
@@ -199,6 +203,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 15,
   },
+  slotsStack: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+    width: '100%',
+    gap: 0,
+  },
+  slotsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    width: '100%',
+    gap: 12,
+  },
   slotRow: {
     backgroundColor: colors.surface,
     borderRadius: 14,
@@ -206,6 +222,18 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  slotRowStack: {
+    flexBasis: 'auto',
+    flexGrow: 0,
+    width: '100%',
+    marginBottom: 12,
+  },
+  slotRowGrid: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minWidth: 0,
+    marginBottom: 0,
   },
   slotHeader: {
     flexDirection: 'row',

@@ -7,6 +7,7 @@ import {
   Animated,
   Easing,
   AccessibilityInfo,
+  type GestureResponderEvent,
 } from 'react-native';
 import Svg, {
   Path,
@@ -17,15 +18,17 @@ import Svg, {
   Stop,
   Image as SvgImage,
 } from 'react-native-svg';
-import { Play, Pause, RotateCcw } from 'lucide-react-native';
+import { Play, Pause, RotateCcw, Crosshair } from 'lucide-react-native';
 import { RecoilAnalysis } from '../utils/recoilEngine';
 import { colors } from '../theme';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 const SHOOTING_TARGET_IMAGE = require('../../assets/shooting_target.png');
 
 interface Props {
   analysis: RecoilAnalysis;
   weaponName: string;
+  onDrillDraggingChange?: (dragging: boolean) => void;
 }
 
 type Status = 'playing' | 'paused' | 'done';
@@ -64,6 +67,10 @@ function isLethalHitbox(x: number, y: number): boolean {
   // Head Zone A & Zone B only (Critical Headshot Kill Zone)
   // Image coords: X=61..128, Y=5..66 -> SVG coords: X=123.5..175.7, Y=23.9..71.4
   return x >= 123 && x <= 177 && y >= 24 && y <= 72;
+}
+
+function isBodyHitbox(x: number, y: number): boolean {
+  return x >= 116 && x <= 184 && y >= 24 && y <= 235;
 }
 
 /** Catmull-Rom -> cubic Bezier so the spray trail curves instead of zig-zagging. */
@@ -119,11 +126,16 @@ const Backdrop = React.memo(() => (
     <Circle cx="150" cy="250" r="7" stroke="#10B981" strokeWidth="2" fill="none" />
   </>
 ));
+Backdrop.displayName = 'Backdrop';
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
-export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => {
+export const RecoilPatternView: React.FC<Props> = ({
+  analysis,
+  weaponName,
+  onDrillDraggingChange,
+}) => {
   const { recoilPath, stabilityScore, overallRating, recoilReductionPercent } = analysis;
   const shotCount = recoilPath.length;
 
@@ -133,18 +145,65 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
   );
   const totalMs = Math.max(0, shotCount - 1) * intervalMs + TAIL_MS;
 
+  const [mode, setMode] = useState<'SIMULATION' | 'DRILL'>('SIMULATION');
   const [elapsed, setElapsed] = useState<number>(totalMs);
   const [status, setStatus] = useState<Status>('done');
   const [speedIdx, setSpeedIdx] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
+
+  // Interactive recoil drill state
+  const [dragOffset, setDragOffset] = useState<Pt>({ x: 0, y: 0 });
+  const { isLandscape, height } = useResponsiveLayout();
+  const landscapeCanvasHeight = Math.min(250, Math.max(175, height - 180));
+  const landscapeCanvasWidth = Math.round(landscapeCanvasHeight * (300 / 270));
+
+  const dragOffsetRef = useRef<Pt>({ x: 0, y: 0 });
+  const dragOriginRef = useRef<Pt>({ x: 0, y: 0 });
+  const [drillHits, setDrillHits] = useState<Pt[]>([]);
+  const drillHitsRef = useRef<Pt[]>([]);
+  const modeRef = useRef<'SIMULATION' | 'DRILL'>('SIMULATION');
 
   const rafRef = useRef<number | null>(null);
   const lastTsRef = useRef<number | null>(null);
   const elapsedRef = useRef<number>(0);
   const speedRef = useRef<number>(1);
   const totalRef = useRef<number>(totalMs);
-  totalRef.current = totalMs;
-  speedRef.current = SPEEDS[speedIdx];
+  const recoilPathRef = useRef(recoilPath);
+  const intervalMsRef = useRef(intervalMs);
+  const statusRef = useRef<Status>(status);
+  const onDrillDraggingChangeRef = useRef(onDrillDraggingChange);
+
+  useEffect(() => {
+    modeRef.current = mode;
+    totalRef.current = totalMs;
+    speedRef.current = SPEEDS[speedIdx];
+    recoilPathRef.current = recoilPath;
+    intervalMsRef.current = intervalMs;
+    statusRef.current = status;
+    onDrillDraggingChangeRef.current = onDrillDraggingChange;
+  }, [mode, totalMs, speedIdx, recoilPath, intervalMs, status, onDrillDraggingChange]);
+
+  const syncDrillHitsToElapsed = useCallback((el: number) => {
+    if (modeRef.current !== 'DRILL') return;
+    const path = recoilPathRef.current;
+    const count = path.length;
+    if (count === 0) return;
+    const revealed = Math.min(count, Math.floor(el / intervalMsRef.current) + 1);
+    const hits = drillHitsRef.current;
+    if (hits.length >= revealed) return;
+
+    const next = [...hits];
+    for (let i = hits.length; i < revealed; i++) {
+      const raw = path[i];
+      const off = i === 0 ? { x: 0, y: 0 } : dragOffsetRef.current;
+      next.push({
+        x: Math.max(12, Math.min(288, Math.round((raw.x + off.x) * 10) / 10)),
+        y: Math.max(12, Math.min(262, Math.round((raw.y + off.y) * 10) / 10)),
+      });
+    }
+    drillHitsRef.current = next;
+    setDrillHits(next);
+  }, []);
 
   /* ---------------- Reduce-motion support ---------------- */
   useEffect(() => {
@@ -160,34 +219,40 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
     lastTsRef.current = null;
   }, []);
 
-  const tick = useCallback(
-    (ts: number) => {
+  const play = useCallback(() => {
+    stopLoop();
+    setStatus('playing');
+    const step = (ts: number) => {
       if (lastTsRef.current == null) lastTsRef.current = ts;
-      // Clamp dt so a dropped frame / app-background doesn't skip the spray
       const dt = Math.min(ts - lastTsRef.current, 50);
       lastTsRef.current = ts;
 
       elapsedRef.current = Math.min(totalRef.current, elapsedRef.current + dt * speedRef.current);
       setElapsed(elapsedRef.current);
+      syncDrillHitsToElapsed(elapsedRef.current);
 
       if (elapsedRef.current >= totalRef.current) {
         stopLoop();
         setStatus('done');
         return;
       }
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [stopLoop],
-  );
-
-  const play = useCallback(() => {
-    stopLoop();
-    setStatus('playing');
-    rafRef.current = requestAnimationFrame(tick);
-  }, [stopLoop, tick]);
+      rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, [stopLoop, syncDrillHitsToElapsed]);
 
   const restart = useCallback(() => {
     stopLoop();
+    dragOffsetRef.current = { x: 0, y: 0 };
+    setDragOffset({ x: 0, y: 0 });
+    drillHitsRef.current = [];
+    setDrillHits([]);
+    if (modeRef.current === 'DRILL') {
+      elapsedRef.current = 0;
+      setElapsed(0);
+      setStatus('paused');
+      return;
+    }
     if (reduceMotion) {
       elapsedRef.current = totalRef.current;
       setElapsed(totalRef.current);
@@ -198,6 +263,45 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
     setElapsed(0);
     play();
   }, [play, reduceMotion, stopLoop]);
+
+  const handleDrillGrant = (evt: GestureResponderEvent) => {
+    if (modeRef.current !== 'DRILL') return;
+    dragOriginRef.current = { x: evt.nativeEvent.pageX, y: evt.nativeEvent.pageY };
+    onDrillDraggingChangeRef.current?.(true);
+    if (statusRef.current !== 'playing') {
+      stopLoop();
+      dragOffsetRef.current = { x: 0, y: 0 };
+      setDragOffset({ x: 0, y: 0 });
+      const first = recoilPathRef.current[0];
+      const initial = first ? [{ x: first.x, y: first.y }] : [];
+      drillHitsRef.current = initial;
+      setDrillHits(initial);
+      elapsedRef.current = 0;
+      setElapsed(0);
+      play();
+    }
+  };
+
+  const handleDrillMove = (evt: GestureResponderEvent) => {
+    if (modeRef.current !== 'DRILL') return;
+    const nextOffset = {
+      x: evt.nativeEvent.pageX - dragOriginRef.current.x,
+      y: evt.nativeEvent.pageY - dragOriginRef.current.y,
+    };
+    dragOffsetRef.current = nextOffset;
+    setDragOffset(nextOffset);
+  };
+
+  const handleDrillEnd = () => {
+    onDrillDraggingChangeRef.current?.(false);
+  };
+
+  const switchMode = (nextMode: 'SIMULATION' | 'DRILL') => {
+    if (nextMode === mode) return;
+    modeRef.current = nextMode;
+    setMode(nextMode);
+    restart();
+  };
 
   const togglePlayPause = () => {
     if (status === 'playing') {
@@ -212,13 +316,18 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
 
   // Auto-play whenever weapon / attachments change
   useEffect(() => {
-    restart();
-    return stopLoop;
+    const id = requestAnimationFrame(() => {
+      restart();
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      stopLoop();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recoilPath, intervalMs]);
 
   /* ---------------- Pulsing FIRING dot ---------------- */
-  const pulse = useRef(new Animated.Value(1)).current;
+  const [pulse] = useState(() => new Animated.Value(1));
   const isPlaying = status === 'playing';
   useEffect(() => {
     if (!isPlaying) {
@@ -239,21 +348,32 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
   const progress = Math.min(shotCount - 1, elapsed / intervalMs); // float shot index
   const idx = Math.max(0, Math.floor(progress));
   const frac = progress - idx;
-  const shotsRevealed = Math.min(shotCount, idx + 1);
+  const activePoints: Pt[] = mode === 'DRILL' ? drillHits : recoilPath;
+  const shotsRevealed = mode === 'DRILL'
+    ? drillHits.length
+    : Math.min(shotCount, idx + 1);
 
   // Smoothly interpolated aim point (the "reticle") between shot idx and idx+1
   const lead: Pt | null = useMemo(() => {
     if (shotCount === 0) return null;
     const a = recoilPath[idx];
     const b = recoilPath[Math.min(idx + 1, shotCount - 1)];
-    return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
-  }, [recoilPath, idx, frac, shotCount]);
+    const rawX = a.x + (b.x - a.x) * frac;
+    const rawY = a.y + (b.y - a.y) * frac;
+    if (mode === 'DRILL') {
+      return {
+        x: Math.max(12, Math.min(288, rawX + dragOffset.x)),
+        y: Math.max(12, Math.min(262, rawY + dragOffset.y)),
+      };
+    }
+    return { x: rawX, y: rawY };
+  }, [recoilPath, idx, frac, shotCount, mode, dragOffset]);
 
   const trailPoints: Pt[] = useMemo(() => {
-    const pts: Pt[] = recoilPath.slice(0, shotsRevealed).map((p) => ({ x: p.x, y: p.y }));
-    if (lead && frac > 0 && idx < shotCount - 1) pts.push(lead);
+    const pts: Pt[] = activePoints.slice(0, shotsRevealed).map((p) => ({ x: p.x, y: p.y }));
+    if (lead && frac > 0 && idx < shotCount - 1 && shotsRevealed > 0) pts.push(lead);
     return pts;
-  }, [recoilPath, shotsRevealed, lead, frac, idx, shotCount]);
+  }, [activePoints, shotsRevealed, lead, frac, idx, shotCount]);
 
   const ghostPathD = useMemo(() => smoothPath(trailPoints), [trailPoints]);
   const hotPathD = useMemo(
@@ -262,9 +382,17 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
   );
 
   const headshotsSoFar = useMemo(
-    () => recoilPath.slice(1, shotsRevealed).filter((p) => isLethalHitbox(p.x, p.y)).length,
-    [recoilPath, shotsRevealed],
+    () => activePoints.slice(1, shotsRevealed).filter((p) => isLethalHitbox(p.x, p.y)).length,
+    [activePoints, shotsRevealed],
   );
+
+  const drillAccuracyPct = useMemo(() => {
+    if (mode !== 'DRILL' || shotsRevealed === 0) return 0;
+    const onTarget = activePoints
+      .slice(0, shotsRevealed)
+      .filter((p) => isBodyHitbox(p.x, p.y) || isLethalHitbox(p.x, p.y)).length;
+    return Math.round((onTarget / shotsRevealed) * 100);
+  }, [mode, activePoints, shotsRevealed]);
 
   const leadIsLethal = lead ? isLethalHitbox(lead.x, lead.y) : false;
   const reticleColor = leadIsLethal ? '#EF4444' : '#38BDF8';
@@ -291,7 +419,9 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
               </View>
             )}
           </View>
-          <Text style={styles.subtitle}>{weaponName} · Full Auto Spray Simulation</Text>
+          <Text style={styles.subtitle}>
+            {weaponName} · {mode === 'DRILL' ? 'Interactive Recoil Control Drill' : 'Full Auto Spray Simulation'}
+          </Text>
         </View>
 
         <View style={[styles.badge, { borderColor: statusColor, backgroundColor: statusColor + '18' }]}>
@@ -299,9 +429,59 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
         </View>
       </View>
 
+      {/* Mode Switcher: SIMULATION vs PRACTICE DRILL */}
+      <View style={styles.modeSwitcher}>
+        <TouchableOpacity
+          style={[styles.modeTab, mode === 'SIMULATION' && styles.modeTabActive]}
+          onPress={() => switchMode('SIMULATION')}
+          activeOpacity={0.8}
+        >
+          <Text style={[styles.modeTabText, mode === 'SIMULATION' && styles.modeTabTextActive]}>
+            AUTO SIMULATION
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.modeTab, mode === 'DRILL' && styles.modeTabActive]}
+          onPress={() => switchMode('DRILL')}
+          activeOpacity={0.8}
+        >
+          <Crosshair size={12} color={mode === 'DRILL' ? '#0F172A' : colors.textMuted} />
+          <Text style={[styles.modeTabText, mode === 'DRILL' && styles.modeTabTextActive]}>
+            PRACTICE DRILL
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {mode === 'DRILL' && (
+        <View style={styles.drillBanner}>
+          <Text style={styles.drillBannerText}>
+            {shotsRevealed === 0
+              ? 'Hold & drag down inside target to fire and counter recoil'
+              : `Spray Accuracy: ${drillAccuracyPct}% • Headshots: ${headshotsSoFar}/${shotsRevealed}`}
+          </Text>
+        </View>
+      )}
+
       {/* Canvas */}
-      <View style={styles.canvasWrapper}>
-        <Svg height="270" width="300" viewBox="0 0 300 270">
+      <View
+        style={styles.canvasWrapper}
+        onStartShouldSetResponder={() => mode === 'DRILL'}
+        onMoveShouldSetResponder={() => mode === 'DRILL'}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={handleDrillGrant}
+        onResponderMove={handleDrillMove}
+        onResponderRelease={handleDrillEnd}
+        onResponderTerminate={handleDrillEnd}
+      >
+        <View
+          style={[
+            styles.svgBox,
+            isLandscape
+              ? { maxHeight: landscapeCanvasHeight, maxWidth: landscapeCanvasWidth }
+              : styles.svgBoxPortrait,
+          ]}
+        >
+          <Svg height="100%" width="100%" viewBox="0 0 300 270">
           <Backdrop />
 
           {/* Ghost trail: full path so far, soft */}
@@ -336,7 +516,7 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
           />
 
           {/* Impact ripples (expanding + fading rings per shot) */}
-          {recoilPath.slice(0, shotsRevealed).map((pt, i) => {
+          {activePoints.slice(0, shotsRevealed).map((pt, i) => {
             const age = elapsed - i * intervalMs;
             if (age < 0 || age > RIPPLE_MS) return null;
             const t = easeOutCubic(clamp01(age / RIPPLE_MS));
@@ -356,7 +536,7 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
           })}
 
           {/* Bullet holes with overshoot "pop" */}
-          {recoilPath.slice(0, shotsRevealed).map((pt, i) => {
+          {activePoints.slice(0, shotsRevealed).map((pt, i) => {
             const age = elapsed - i * intervalMs;
             const pop = easeOutBack(clamp01(age / POP_MS));
             const isFirst = i === 0;
@@ -387,7 +567,8 @@ export const RecoilPatternView: React.FC<Props> = ({ analysis, weaponName }) => 
               <Line x1={lead.x} y1={lead.y + 6} x2={lead.x} y2={lead.y + 16} stroke={reticleColor} strokeWidth="1.5" strokeLinecap="round" />
             </>
           )}
-        </Svg>
+          </Svg>
+        </View>
 
         <View style={styles.legendOverlay} pointerEvents="none">
           <Text style={styles.legendText}>• Start (Crosshair Origin)</Text>
@@ -513,8 +694,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingVertical: 10,
+    paddingHorizontal: 8,
     position: 'relative',
     overflow: 'hidden',
+  },
+  svgBox: {
+    width: '100%',
+    maxWidth: 300,
+    aspectRatio: 300 / 270,
+  },
+  svgBoxPortrait: {
+    maxWidth: 300,
+    maxHeight: 270,
   },
   legendOverlay: {
     flexDirection: 'row',
@@ -580,4 +771,52 @@ const styles = StyleSheet.create({
   },
   metricLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700', marginBottom: 2 },
   metricValue: { color: colors.text, fontSize: 15, fontWeight: '900' },
+  modeSwitcher: {
+    flexDirection: 'row',
+    backgroundColor: colors.bg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 3,
+    marginBottom: 10,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  modeTabActive: {
+    backgroundColor: colors.amber,
+  },
+  modeTabText: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  modeTabTextActive: {
+    color: '#0F172A',
+    fontWeight: '900',
+  },
+  drillBanner: {
+    backgroundColor: colors.cyanTint,
+    borderColor: colors.cyan,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  drillBannerText: {
+    color: colors.cyan,
+    fontSize: 11,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
 });
